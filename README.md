@@ -328,7 +328,7 @@ Control actions (pause, resume, cancel, retry, approve, reject) must trigger **r
 | Team Member 1 | AI Agent Development | Build all 10 agents and send events to the backend |
 | Team Member 2 | Control Tower Backend | FastAPI, database, dependency and recovery engines, integration |
 | Team Member 3 | Frontend & Visualization | React dashboard, charts, workflow graph, admin controls |
-| Team Member 4 | Integration and Testing
+| Team Member 4 | Integration and Testing | Responsible for integrating all modules and testing the complete system.
 
 
 ---
