@@ -9,50 +9,41 @@ import {
   Users,
   X,
   Radio,
+  Settings,
 } from "lucide-react";
-
-export const navItems = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "monitoring", label: "Agent Monitoring", icon: Bot },
-  { id: "tasks", label: "Task Tracking", icon: ListChecks },
-  { id: "workflow", label: "Workflow", icon: WorkflowIcon },
-  { id: "logs", label: "Logs & Activities", icon: ScrollText },
-  { id: "failures", label: "Failure Analysis", icon: AlertTriangle },
-  { id: "costs", label: "Cost Analytics", icon: DollarSign },
-  { id: "control", label: "Human Control", icon: Users },
-];
+import { navItems } from "./navItems.js";
 
 export default function Sidebar({ activePage, onNavigate, isOpen, onClose }) {
   return (
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-sm lg:hidden"
           onClick={onClose}
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-brand-200/70 bg-white transition-transform duration-300 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-navy-900 text-slate-300 shadow-2xl transition-transform duration-300 lg:static lg:translate-x-0 ${
           isOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-brand-100 px-5">
+        <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-accent-blue to-accent-violet shadow-lg shadow-brand-500/25">
+            <div className="flex h-9 w-9 animate-logo-glow items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-violet">
               <Radio className="h-5 w-5 text-white" />
             </div>
             <div className="leading-tight">
-              <span className="block text-sm font-semibold text-slate-900">
-                Agent Control
+              <span className="block text-sm font-bold tracking-wide text-white">
+                NEXUS
               </span>
-              <span className="block text-xs font-medium text-slate-500">
-                Tower
+              <span className="block text-[11px] font-medium text-slate-400">
+                AI Agent Control Tower
               </span>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-brand-50 hover:text-slate-600 lg:hidden"
+            className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -69,35 +60,54 @@ export default function Sidebar({ activePage, onNavigate, isOpen, onClose }) {
                   onNavigate(item.id);
                   onClose();
                 }}
-                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
+                className={`group relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
                   isActive
-                    ? "bg-brand-50 text-brand-700 shadow-glow"
-                    : "text-slate-500 hover:bg-brand-50/60 hover:text-slate-800"
+                    ? "bg-gradient-to-r from-brand-600/90 to-brand-500/60 text-white shadow-glow"
+                    : "text-slate-400 hover:bg-white/5 hover:text-white"
                 }`}
               >
+                {isActive && (
+                  <span className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-brand-400 to-accent-violet shadow-glow" />
+                )}
                 <Icon
-                  className={`h-[18px] w-[18px] transition-colors ${
-                    isActive
-                      ? "text-accent-blue"
-                      : "text-slate-400 group-hover:text-brand-600"
+                  className={`h-[18px] w-[18px] transition-transform duration-200 group-hover:scale-110 ${
+                    isActive ? "text-white" : "text-slate-500 group-hover:text-brand-300"
                   }`}
                 />
-                {item.label}
+                <span className="truncate">{item.label}</span>
                 {isActive && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent-violet" />
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent-violet shadow-[0_0_8px_rgba(139,92,246,0.9)]" />
                 )}
               </button>
             );
           })}
+
+          <div className="pt-3">
+            <div className="h-px bg-white/10" />
+            <button
+              onClick={() => {
+                onNavigate("settings");
+                onClose();
+              }}
+              className={`group mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
+                activePage === "settings"
+                  ? "bg-white/10 text-white"
+                  : "text-slate-500 hover:bg-white/5 hover:text-white"
+              }`}
+            >
+              <Settings className="h-[18px] w-[18px] text-slate-500 group-hover:text-slate-300" />
+              Settings
+            </button>
+          </div>
         </nav>
 
-        <div className="border-t border-brand-100 p-4">
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50 px-3 py-2.5">
+        <div className="border-t border-white/10 p-4">
+          <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            <span className="text-xs font-medium text-emerald-700">
+            <span className="text-xs font-medium text-emerald-300">
               All systems operational
             </span>
           </div>

@@ -35,10 +35,10 @@ function AgentCard({ agent, onClick }) {
             <Bot className="h-5 w-5 text-white" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-slate-900">{agent.name}</p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">{agent.name}</p>
             <span
               className={`mt-1 inline-flex items-center gap-1.5 text-xs font-medium ${
-                agent.status === "running" ? "text-emerald-600" : "text-slate-500"
+                agent.status === "running" ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"
               }`}
             >
               <span
@@ -51,12 +51,12 @@ function AgentCard({ agent, onClick }) {
         <StatusBadge status={agent.status} />
       </div>
 
-      <div className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-xs">
-        <p className="flex items-center gap-2 text-slate-600">
+      <div className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-xs dark:border-slate-700/60">
+        <p className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
           <Activity className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <span className="truncate">{agent.task}</span>
         </p>
-        <div className="flex items-center justify-between text-slate-500">
+        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
           <span className="flex items-center gap-1.5">
             <Timer className="h-3.5 w-3.5 text-slate-400" />
             {agent.executionTime}
@@ -80,19 +80,19 @@ function AgentDetailPanel({ agent, onClose }) {
         className="fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-sm"
         onClick={onClose}
       />
-      <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col bg-white shadow-2xl animate-slide-in-right">
-        <div className="flex items-center justify-between border-b border-brand-100 px-6 py-5">
+      <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md animate-slide-in-right flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-brand-100 px-6 py-5 dark:border-slate-700/60">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-accent-blue to-accent-violet shadow-lg shadow-brand-500/25">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-violet shadow-lg shadow-brand-500/25">
               <Bot className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-slate-900">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                 {agent.name}
               </h3>
               <span
                 className={`mt-0.5 inline-flex items-center gap-1.5 text-xs font-medium ${
-                  agent.status === "running" ? "text-emerald-600" : "text-slate-500"
+                  agent.status === "running" ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"
                 }`}
               >
                 <span
@@ -104,7 +104,7 @@ function AgentDetailPanel({ agent, onClose }) {
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-brand-50 hover:text-slate-600"
+            className="rounded-md p-1.5 text-slate-400 hover:bg-brand-50 hover:text-slate-600 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -120,36 +120,36 @@ function AgentDetailPanel({ agent, onClose }) {
               { label: "Success Rate", value: `${agent.successRate}%` },
               { label: "Agent ID", value: agent.id },
             ].map((item) => (
-              <div key={item.label} className="rounded-lg border border-brand-100 bg-brand-50/50 p-3">
-                <p className="text-xs text-slate-500">{item.label}</p>
-                <p className="mt-0.5 text-sm font-semibold text-slate-900">
+              <div key={item.label} className="rounded-lg border border-brand-100 bg-brand-50/50 p-3 dark:border-slate-700/60 dark:bg-slate-800/60">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
                   {item.value}
                 </p>
               </div>
             ))}
           </div>
 
-          <div className="rounded-lg border border-brand-100 p-4">
+          <div className="rounded-lg border border-brand-100 p-4 dark:border-slate-700/60">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
               Current Task
             </p>
-            <p className="mt-1.5 text-sm text-slate-700">{agent.task}</p>
+            <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-300">{agent.task}</p>
           </div>
 
           <div>
-            <div className="mb-1.5 flex justify-between text-xs text-slate-500">
+            <div className="mb-1.5 flex justify-between text-xs text-slate-500 dark:text-slate-400">
               <span>Success rate</span>
               <span>{agent.successRate}%</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700/60">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-accent-blue to-accent-violet transition-all duration-1000"
+                className="h-full rounded-full bg-gradient-to-r from-brand-500 to-accent-violet transition-all duration-1000"
                 style={{ width: `${agent.successRate}%` }}
               />
             </div>
           </div>
 
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-400">
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
             Live telemetry (heartbeats, streaming logs) will connect via
             WebSocket in a later stage.
           </p>
@@ -179,7 +179,7 @@ export default function AgentMonitoring() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-700">
+      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
         Demo data shown for illustration — live feeds arrive with backend
         integration.
       </div>
@@ -199,12 +199,12 @@ export default function AgentMonitoring() {
                 className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
                   isActive
                     ? "border-brand-500 bg-brand-500 text-white shadow-glow"
-                    : "border-brand-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
                 {filter.label}
                 <span
-                  className={`ml-1.5 ${isActive ? "text-brand-100" : "text-slate-400"}`}
+                  className={`ml-1.5 ${isActive ? "text-brand-100" : "text-slate-400 dark:text-slate-500"}`}
                 >
                   {count}
                 </span>
@@ -220,13 +220,13 @@ export default function AgentMonitoring() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search agents..."
-            className="w-full rounded-lg border border-brand-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 placeholder-slate-400 outline-none transition-all focus:border-brand-400 focus:shadow-glow"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 placeholder-slate-400 outline-none transition-all focus:border-brand-400 focus:shadow-glow dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:placeholder-slate-500"
           />
         </div>
       </div>
 
       {visibleAgents.length === 0 ? (
-        <div className="card p-10 text-center text-sm text-slate-500">
+        <div className="card p-10 text-center text-sm text-slate-500 dark:text-slate-400">
           No agents match your search or filter.
         </div>
       ) : (
