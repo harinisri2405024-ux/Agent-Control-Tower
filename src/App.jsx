@@ -36,7 +36,7 @@ export default function App() {
         onClose={() => setSidebarOpen(false)}
       />
       <div className="flex flex-1 flex-col overflow-hidden">
-        <TopNavbar onMenuClick={() => setSidebarOpen(true)} />
+        <TopNavbar activePage={activePage} onMenuClick={() => setSidebarOpen(true)} />
         <main className="flex-1 overflow-y-auto p-4 md:p-8">
           <div key={activePage} className="animate-fade-in">
             <ActivePage />
