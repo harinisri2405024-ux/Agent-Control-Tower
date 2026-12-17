@@ -1,4 +1,4 @@
-"""Configurable HTTPX client for reporting agent lifecycle events to Control Tower."""
+"""Configurable HTTPX client for Control Tower lifecycle events and token usage."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Optional
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
@@ -47,6 +48,28 @@ class AgentEvent(BaseModel):
         return stripped
 
 
+class TokenUsageEvent(BaseModel):
+    """Token usage telemetry payload accepted by POST /api/v1/usage."""
+
+    usage_id: str = Field(default_factory=lambda: str(uuid4()))
+    agent_id: str
+    task_id: str
+    workflow_id: Optional[str] = None
+    model_name: str
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_validator("usage_id", "agent_id", "task_id", "model_name")
+    @classmethod
+    def _require_non_empty(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Field must not be empty.")
+        return stripped
+
+
 class ReportResult(BaseModel):
     """Outcome of attempting to emit an event to the Control Tower."""
 
@@ -58,8 +81,19 @@ class ReportResult(BaseModel):
     attempts: int = 1
 
 
+class UsageReportResult(BaseModel):
+    """Outcome of attempting to send token usage telemetry to the Control Tower."""
+
+    delivered: bool
+    usage: TokenUsageEvent
+    endpoint_url: Optional[str] = None
+    status_code: Optional[int] = None
+    error: Optional[str] = None
+    attempts: int = 1
+
+
 class EventReporter:
-    """Reusable HTTPX-based sync/async reporter for Control Tower agent events."""
+    """Reusable HTTPX-based sync/async reporter for Control Tower events and usage."""
 
     def __init__(
         self,
@@ -73,9 +107,13 @@ class EventReporter:
         client: Optional[httpx.Client] = None,
         async_client: Optional[httpx.AsyncClient] = None,
         payload_serializer: Optional[Callable[[AgentEvent], dict[str, Any]]] = None,
+        *,
+        usage_endpoint_url: Optional[str] = None,
+        usage_enabled: Optional[bool] = None,
     ) -> None:
         resolved_config = config or get_config()
         self.endpoint_url = endpoint_url or resolved_config.events_url
+        self.usage_endpoint_url = usage_endpoint_url or resolved_config.usage_url
         self.timeout_seconds = (
             timeout_seconds
             if timeout_seconds is not None
@@ -85,6 +123,11 @@ class EventReporter:
             enabled
             if enabled is not None
             else resolved_config.control_tower_events_enabled
+        )
+        self.usage_enabled = (
+            usage_enabled
+            if usage_enabled is not None
+            else resolved_config.effective_usage_enabled
         )
         self.max_retries = (
             max_retries
@@ -166,11 +209,41 @@ class EventReporter:
             dependencies=list(dependencies) if dependencies else [],
         )
 
+    def build_usage_event(
+        self,
+        *,
+        agent_id: str,
+        task_id: str,
+        model_name: str,
+        input_tokens: int,
+        output_tokens: int,
+        total_tokens: int,
+        workflow_id: Optional[str] = None,
+        usage_id: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
+    ) -> TokenUsageEvent:
+        """Construct and validate a TokenUsageEvent with a unique usage_id."""
+        return TokenUsageEvent(
+            usage_id=usage_id or str(uuid4()),
+            agent_id=agent_id,
+            task_id=task_id,
+            workflow_id=workflow_id,
+            model_name=model_name,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            timestamp=timestamp or datetime.now(timezone.utc),
+        )
+
     def serialize_event(self, event: AgentEvent) -> dict[str, Any]:
         """Serialize an AgentEvent into a JSON-compatible dictionary."""
         if self._payload_serializer is not None:
             return self._payload_serializer(event)
         return event.model_dump(mode="json")
+
+    def serialize_usage_event(self, usage_event: TokenUsageEvent) -> dict[str, Any]:
+        """Serialize a TokenUsageEvent into a JSON-compatible dictionary."""
+        return usage_event.model_dump(mode="json")
 
     def report(self, event: AgentEvent) -> ReportResult:
         """Synchronously send an AgentEvent with retries for transient failures."""
@@ -178,41 +251,19 @@ class EventReporter:
             return self._build_disabled_result(event)
 
         payload = self.serialize_event(event)
-        client = self._get_or_create_client()
-        total_attempts = 1 + self.max_retries
-
-        for attempt in range(1, total_attempts + 1):
-            try:
-                response = client.post(
-                    self.endpoint_url,
-                    json=payload,
-                    headers=self.headers,
-                    timeout=self.timeout_seconds,
-                )
-                response.raise_for_status()
-                return ReportResult(
-                    delivered=True,
-                    event=event,
-                    endpoint_url=self.endpoint_url,
-                    status_code=response.status_code,
-                    attempts=attempt,
-                )
-            except httpx.HTTPStatusError as exc:
-                should_retry, result = self._handle_http_status_error(
-                    exc, event, attempt, total_attempts
-                )
-            except httpx.RequestError as exc:
-                should_retry, result = self._handle_request_error(
-                    exc, event, attempt, total_attempts
-                )
-
-            if not should_retry:
-                assert result is not None
-                return result
-            if self.retry_delay_seconds > 0:
-                time.sleep(self.retry_delay_seconds)
-
-        raise RuntimeError("Unreachable retry loop state in EventReporter.report")
+        delivered, status_code, error_msg, attempts = self._post_json_with_retries(
+            endpoint_url=self.endpoint_url,
+            payload=payload,
+            operation_label=event.event_type.value,
+        )
+        return ReportResult(
+            delivered=delivered,
+            event=event,
+            endpoint_url=self.endpoint_url,
+            status_code=status_code,
+            error=error_msg,
+            attempts=attempts,
+        )
 
     async def report_async(self, event: AgentEvent) -> ReportResult:
         """Asynchronously send an AgentEvent with retries for transient failures."""
@@ -220,41 +271,87 @@ class EventReporter:
             return self._build_disabled_result(event)
 
         payload = self.serialize_event(event)
-        async_client = self._get_or_create_async_client()
-        total_attempts = 1 + self.max_retries
+        delivered, status_code, error_msg, attempts = (
+            await self._post_json_with_retries_async(
+                endpoint_url=self.endpoint_url,
+                payload=payload,
+                operation_label=event.event_type.value,
+            )
+        )
+        return ReportResult(
+            delivered=delivered,
+            event=event,
+            endpoint_url=self.endpoint_url,
+            status_code=status_code,
+            error=error_msg,
+            attempts=attempts,
+        )
 
-        for attempt in range(1, total_attempts + 1):
-            try:
-                response = await async_client.post(
-                    self.endpoint_url,
-                    json=payload,
-                    headers=self.headers,
-                    timeout=self.timeout_seconds,
-                )
-                response.raise_for_status()
-                return ReportResult(
-                    delivered=True,
-                    event=event,
-                    endpoint_url=self.endpoint_url,
-                    status_code=response.status_code,
-                    attempts=attempt,
-                )
-            except httpx.HTTPStatusError as exc:
-                should_retry, result = self._handle_http_status_error(
-                    exc, event, attempt, total_attempts
-                )
-            except httpx.RequestError as exc:
-                should_retry, result = self._handle_request_error(
-                    exc, event, attempt, total_attempts
-                )
+    def report_token_usage(self, usage_event: TokenUsageEvent) -> UsageReportResult:
+        """Synchronously send a TokenUsageEvent reusing its usage_id across retries."""
+        if not self.usage_enabled:
+            logger.debug(
+                "Token usage reporting disabled; skipping usage %s for task %s",
+                usage_event.usage_id,
+                usage_event.task_id,
+            )
+            return UsageReportResult(
+                delivered=False,
+                usage=usage_event,
+                endpoint_url=self.usage_endpoint_url,
+                error="Token usage reporting is disabled.",
+                attempts=0,
+            )
 
-            if not should_retry:
-                assert result is not None
-                return result
-            if self.retry_delay_seconds > 0:
-                await asyncio.sleep(self.retry_delay_seconds)
+        payload = self.serialize_usage_event(usage_event)
+        delivered, status_code, error_msg, attempts = self._post_json_with_retries(
+            endpoint_url=self.usage_endpoint_url,
+            payload=payload,
+            operation_label="token_usage",
+        )
+        return UsageReportResult(
+            delivered=delivered,
+            usage=usage_event,
+            endpoint_url=self.usage_endpoint_url,
+            status_code=status_code,
+            error=error_msg,
+            attempts=attempts,
+        )
 
-        raise RuntimeError("Unreachable retry loop state in EventReporter.report_async")
+    async def report_token_usage_async(
+        self, usage_event: TokenUsageEvent
+    ) -> UsageReportResult:
+        """Asynchronously send a TokenUsageEvent reusing its usage_id across retries."""
+        if not self.usage_enabled:
+            logger.debug(
+                "Token usage reporting disabled; skipping usage %s for task %s",
+                usage_event.usage_id,
+                usage_event.task_id,
+            )
+            return UsageReportResult(
+                delivered=False,
+                usage=usage_event,
+                endpoint_url=self.usage_endpoint_url,
+                error="Token usage reporting is disabled.",
+                attempts=0,
+            )
+
+        payload = self.serialize_usage_event(usage_event)
+        delivered, status_code, error_msg, attempts = (
+            await self._post_json_with_retries_async(
+                endpoint_url=self.usage_endpoint_url,
+                payload=payload,
+                operation_label="token_usage",
+            )
+        )
+        return UsageReportResult(
+            delivered=delivered,
+            usage=usage_event,
+            endpoint_url=self.usage_endpoint_url,
+            status_code=status_code,
+            error=error_msg,
+            attempts=attempts,
+        )
 
     def report_task_started(
         self,
@@ -392,6 +489,78 @@ class EventReporter:
             )
         )
 
+    def _post_json_with_retries(
+        self,
+        *,
+        endpoint_url: str,
+        payload: dict[str, Any],
+        operation_label: str,
+    ) -> tuple[bool, Optional[int], Optional[str], int]:
+        client = self._get_or_create_client()
+        total_attempts = 1 + self.max_retries
+
+        for attempt in range(1, total_attempts + 1):
+            try:
+                response = client.post(
+                    endpoint_url,
+                    json=payload,
+                    headers=self.headers,
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+                return True, response.status_code, None, attempt
+            except httpx.HTTPStatusError as exc:
+                should_retry, status_code, error_msg = self._classify_http_status_error(
+                    exc, operation_label, attempt, total_attempts
+                )
+            except httpx.RequestError as exc:
+                should_retry, status_code, error_msg = self._classify_request_error(
+                    exc, endpoint_url, attempt, total_attempts
+                )
+
+            if not should_retry:
+                return False, status_code, error_msg, attempt
+            if self.retry_delay_seconds > 0:
+                time.sleep(self.retry_delay_seconds)
+
+        raise RuntimeError("Unreachable retry loop state in EventReporter")
+
+    async def _post_json_with_retries_async(
+        self,
+        *,
+        endpoint_url: str,
+        payload: dict[str, Any],
+        operation_label: str,
+    ) -> tuple[bool, Optional[int], Optional[str], int]:
+        async_client = self._get_or_create_async_client()
+        total_attempts = 1 + self.max_retries
+
+        for attempt in range(1, total_attempts + 1):
+            try:
+                response = await async_client.post(
+                    endpoint_url,
+                    json=payload,
+                    headers=self.headers,
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+                return True, response.status_code, None, attempt
+            except httpx.HTTPStatusError as exc:
+                should_retry, status_code, error_msg = self._classify_http_status_error(
+                    exc, operation_label, attempt, total_attempts
+                )
+            except httpx.RequestError as exc:
+                should_retry, status_code, error_msg = self._classify_request_error(
+                    exc, endpoint_url, attempt, total_attempts
+                )
+
+            if not should_retry:
+                return False, status_code, error_msg, attempt
+            if self.retry_delay_seconds > 0:
+                await asyncio.sleep(self.retry_delay_seconds)
+
+        raise RuntimeError("Unreachable retry loop state in EventReporter")
+
     @staticmethod
     def _is_retryable_status(status_code: int) -> bool:
         """Retry only transient HTTP 5xx server errors, never 4xx client errors."""
@@ -411,17 +580,15 @@ class EventReporter:
             attempts=0,
         )
 
-    def _handle_http_status_error(
+    def _classify_http_status_error(
         self,
         exc: httpx.HTTPStatusError,
-        event: AgentEvent,
+        operation_label: str,
         attempt: int,
         total_attempts: int,
-    ) -> tuple[bool, Optional[ReportResult]]:
+    ) -> tuple[bool, int, str]:
         status_code = exc.response.status_code
-        error_msg = (
-            f"Control Tower returned HTTP {status_code} for {event.event_type.value}"
-        )
+        error_msg = f"Control Tower returned HTTP {status_code} for {operation_label}"
         should_retry = self._is_retryable_status(status_code) and attempt < total_attempts
         if should_retry:
             logger.warning(
@@ -431,26 +598,18 @@ class EventReporter:
                 total_attempts,
                 exc,
             )
-            return True, None
+        else:
+            logger.warning("%s: %s", error_msg, exc)
+        return should_retry, status_code, error_msg
 
-        logger.warning("%s: %s", error_msg, exc)
-        return False, ReportResult(
-            delivered=False,
-            event=event,
-            endpoint_url=self.endpoint_url,
-            status_code=status_code,
-            error=error_msg,
-            attempts=attempt,
-        )
-
-    def _handle_request_error(
+    def _classify_request_error(
         self,
         exc: httpx.RequestError,
-        event: AgentEvent,
+        endpoint_url: str,
         attempt: int,
         total_attempts: int,
-    ) -> tuple[bool, Optional[ReportResult]]:
-        error_msg = f"Failed to connect to Control Tower at {self.endpoint_url}: {exc}"
+    ) -> tuple[bool, Optional[int], str]:
+        error_msg = f"Failed to connect to Control Tower at {endpoint_url}: {exc}"
         should_retry = attempt < total_attempts
         if should_retry:
             logger.warning(
@@ -459,16 +618,9 @@ class EventReporter:
                 attempt,
                 total_attempts,
             )
-            return True, None
-
-        logger.warning(error_msg)
-        return False, ReportResult(
-            delivered=False,
-            event=event,
-            endpoint_url=self.endpoint_url,
-            error=error_msg,
-            attempts=attempt,
-        )
+        else:
+            logger.warning(error_msg)
+        return should_retry, None, error_msg
 
     def _get_or_create_client(self) -> httpx.Client:
         if self._client is None:

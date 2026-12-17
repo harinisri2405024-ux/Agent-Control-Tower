@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from agents.common.base_agent import AgentInput, AgentOutput, BaseAgent
 from agents.common.config import AppConfig
 from agents.common.event_reporter import EventReporter
-from agents.common.llm import LLMConfig, invoke_llm
+from agents.common.llm import LLMConfig
 from agents.requirement_agent.prompts import (
     REQUIREMENT_ANALYSIS_SYSTEM_PROMPT,
     build_requirement_analysis_prompt,
@@ -116,13 +116,12 @@ class RequirementAnalysisAgent(BaseAgent):
     def execute(self, agent_input: AgentInput) -> AgentOutput:
         """Analyze client requirements with the shared Nemotron model and return an SRS."""
         request = self.parse_request(agent_input)
-        llm = self.get_llm()
 
         messages = [
             SystemMessage(content=self.get_system_prompt()),
             HumanMessage(content=build_requirement_analysis_prompt(request)),
         ]
-        response = invoke_llm(llm, messages)
+        response = self.invoke_model(messages, agent_input=agent_input)
         metadata = getattr(response, "response_metadata", None)
         if isinstance(metadata, dict) and metadata.get("finish_reason") == "length":
             raise ValueError(

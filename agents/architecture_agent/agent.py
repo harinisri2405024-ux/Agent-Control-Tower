@@ -20,7 +20,7 @@ from agents.architecture_agent.schemas import (
 from agents.common.base_agent import AgentInput, AgentOutput, BaseAgent
 from agents.common.config import AppConfig
 from agents.common.event_reporter import EventReporter
-from agents.common.llm import LLMConfig, invoke_llm
+from agents.common.llm import LLMConfig
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
@@ -120,13 +120,12 @@ class ArchitectureDesignAgent(BaseAgent):
     def execute(self, agent_input: AgentInput) -> AgentOutput:
         """Generate a validated ArchitectureDesign using the shared Nemotron model."""
         request = self.parse_request(agent_input)
-        llm = self.get_llm()
 
         messages = [
             SystemMessage(content=self.get_system_prompt()),
             HumanMessage(content=build_architecture_design_prompt(request)),
         ]
-        response = invoke_llm(llm, messages)
+        response = self.invoke_model(messages, agent_input=agent_input)
         metadata = getattr(response, "response_metadata", None)
         if isinstance(metadata, dict) and metadata.get("finish_reason") == "length":
             raise ValueError(

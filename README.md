@@ -112,7 +112,8 @@ The Agent Control Tower is a separate centralized supervision platform (not an e
 │   ├── test_phase2_nemotron.py        # Mocked shared Nemotron caching, reuse, and config tests
 │   ├── test_requirement_agent.py      # Mocked Requirement Analysis Agent & SRS tests
 │   ├── test_planning_agent.py         # Mocked Project Planning Agent & DAG validation tests
-│   └── test_architecture_agent.py     # Mocked Architecture Design Agent, DB, API, & Mermaid tests
+│   ├── test_architecture_agent.py     # Mocked Architecture Design Agent, DB, API, & Mermaid tests
+│   └── test_token_usage.py            # Mocked Nemotron token extraction & /api/v1/usage tests
 ├── .env.example
 ├── requirements.txt
 └── README.md
@@ -164,15 +165,17 @@ Key configuration variables:
 - `NVIDIA_BASE_URL`: Optional custom NVIDIA-compatible endpoint override.
 - `NVIDIA_TEMPERATURE`: Shared default sampling temperature (default: `0.2`).
 - `NVIDIA_MAX_TOKENS`: Shared default max completion tokens (default: `2048`).
-- `CONTROL_TOWER_BASE_URL`: Base URL of the Control Tower backend.
+- `CONTROL_TOWER_BASE_URL`: Base URL of the Control Tower backend (for example `http://127.0.0.1:8000`).
 - `CONTROL_TOWER_EVENTS_PATH`: Configurable endpoint path (update once Team Member 2 finalizes the backend route).
+- `CONTROL_TOWER_USAGE_PATH`: Token usage endpoint path (default: `/api/v1/usage`).
 - `CONTROL_TOWER_TIMEOUT_SECONDS`: HTTP request timeout in seconds (default: `10.0`).
 - `CONTROL_TOWER_EVENTS_ENABLED`: Set to `true` or `false` to toggle outgoing HTTP event reporting.
+- `CONTROL_TOWER_USAGE_ENABLED`: Optional `true`/`false` toggle for token usage reporting (defaults to `CONTROL_TOWER_EVENTS_ENABLED` when unset).
 - `CONTROL_TOWER_MAX_RETRIES`: Maximum retry attempts for transient network or HTTP `5xx` failures (default: `3`).
 - `CONTROL_TOWER_RETRY_DELAY_SECONDS`: Delay in seconds between retry attempts (default: `0.5`).
 - `CONTROL_TOWER_API_KEY`: Optional API key/token for Control Tower authentication.
-- `CONTROL_TOWER_AUTH_HEADER`: Optional header name (for example `Authorization` or `X-API-Key`) required if `CONTROL_TOWER_API_KEY` is set.
-- `CONTROL_TOWER_AUTH_SCHEME`: Optional auth scheme prefix (for example `Bearer`) prepended to `CONTROL_TOWER_API_KEY`.
+- `CONTROL_TOWER_AUTH_HEADER`: Header name used when `CONTROL_TOWER_API_KEY` is set (default in `.env.example`: `X-API-Key`).
+- `CONTROL_TOWER_AUTH_SCHEME`: Optional auth scheme prefix (leave blank for `X-API-Key`).
 
 ---
 

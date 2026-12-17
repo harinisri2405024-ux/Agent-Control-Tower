@@ -11,7 +11,12 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from agents.common.config import AppConfig, get_config
 from agents.common.event_reporter import EventReporter
-from agents.common.llm import LLMConfig, get_shared_llm_client
+from agents.common.llm import (
+    LLMConfig,
+    extract_token_usage,
+    get_shared_llm_client,
+    invoke_llm,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +118,52 @@ class BaseAgent(ABC):
                 llm_config=self.llm_config,
             )
         return self._llm
+
+    def invoke_model(
+        self,
+        messages: Any,
+        *,
+        agent_input: Optional[AgentInput] = None,
+    ) -> Any:
+        """Invoke the shared LLM and safely report extracted token usage."""
+        llm = self.get_llm()
+        response = invoke_llm(llm, messages)
+        self._report_response_usage(response=response, llm=llm, agent_input=agent_input)
+        return response
+
+    def _report_response_usage(
+        self,
+        *,
+        response: Any,
+        llm: Any,
+        agent_input: Optional[AgentInput],
+    ) -> None:
+        """Extract token usage and report it without interrupting agent execution."""
+        try:
+            configured_model = getattr(llm, "model", None)
+            default_model = (
+                configured_model.strip()
+                if isinstance(configured_model, str) and configured_model.strip()
+                else self.config.nvidia_model
+            )
+            usage = extract_token_usage(response, default_model=default_model)
+            if usage is None:
+                return
+
+            usage_event = self.event_reporter.build_usage_event(
+                agent_id=self.agent_id,
+                task_id=agent_input.task_id if agent_input is not None else "unknown",
+                workflow_id=agent_input.workflow_id if agent_input is not None else None,
+                model_name=usage.model_name,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                total_tokens=usage.total_tokens,
+            )
+            self.event_reporter.report_token_usage(usage_event)
+        except Exception as exc:
+            logger.warning(
+                "Token usage reporting failed for agent %s: %s", self.agent_id, exc
+            )
 
     def validate_input(self, raw_input: AgentInput | dict[str, Any]) -> AgentInput:
         """Validate and normalize raw agent input into an AgentInput model."""

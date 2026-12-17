@@ -8,7 +8,7 @@ import threading
 from typing import Any, Optional
 
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agents.common.config import AppConfig, ConfigurationError, get_config
 
@@ -16,6 +16,94 @@ logger = logging.getLogger(__name__)
 
 _SHARED_CLIENT_LOCK = threading.Lock()
 _SHARED_LLM_CLIENTS: dict[tuple[Any, ...], ChatNVIDIA] = {}
+
+
+class TokenUsage(BaseModel):
+    """Normalized token usage counts extracted from an LLM response."""
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    model_name: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _normalize_total(self) -> "TokenUsage":
+        if self.total_tokens == 0 and (self.input_tokens > 0 or self.output_tokens > 0):
+            self.total_tokens = self.input_tokens + self.output_tokens
+        return self
+
+
+def _coerce_non_negative_int(value: Any) -> Optional[int]:
+    """Parse an integer token count while rejecting booleans and invalid values."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    return None
+
+
+def _parse_usage_mapping(
+    mapping: Any,
+    *,
+    input_key: str,
+    output_key: str,
+    total_key: str,
+    model_name: str,
+) -> Optional[TokenUsage]:
+    """Parse a usage dictionary requiring valid input and output token counts."""
+    if not isinstance(mapping, dict):
+        return None
+
+    input_tokens = _coerce_non_negative_int(mapping.get(input_key))
+    output_tokens = _coerce_non_negative_int(mapping.get(output_key))
+    if input_tokens is None or output_tokens is None:
+        return None
+
+    total_tokens = _coerce_non_negative_int(mapping.get(total_key))
+    resolved_total = (
+        total_tokens if total_tokens is not None else (input_tokens + output_tokens)
+    )
+    return TokenUsage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=resolved_total,
+        model_name=model_name,
+    )
+
+
+def extract_token_usage(
+    response: Any,
+    default_model: str = "",
+) -> Optional[TokenUsage]:
+    """Extract actual token usage from AIMessage.usage_metadata or token_usage fallback."""
+    usage_meta = getattr(response, "usage_metadata", None)
+    resp_meta = getattr(response, "response_metadata", None)
+    resp_meta_dict = resp_meta if isinstance(resp_meta, dict) else {}
+
+    model_raw = resp_meta_dict.get("model_name")
+    model_name = (
+        model_raw.strip()
+        if isinstance(model_raw, str) and model_raw.strip()
+        else (default_model.strip() or "unknown")
+    )
+
+    primary = _parse_usage_mapping(
+        usage_meta,
+        input_key="input_tokens",
+        output_key="output_tokens",
+        total_key="total_tokens",
+        model_name=model_name,
+    )
+    if primary is not None:
+        return primary
+
+    return _parse_usage_mapping(
+        resp_meta_dict.get("token_usage"),
+        input_key="prompt_tokens",
+        output_key="completion_tokens",
+        total_key="total_tokens",
+        model_name=model_name,
+    )
 
 
 class LLMClientError(RuntimeError):

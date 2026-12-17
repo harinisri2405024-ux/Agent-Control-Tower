@@ -35,6 +35,16 @@ def _clean_optional_str(value: Optional[str]) -> Optional[str]:
     return stripped if stripped else None
 
 
+def _resolve_endpoint_url(base_url: str, path: str) -> str:
+    """Resolve a relative endpoint path against base_url, or return an absolute URL."""
+    cleaned_path = path.strip()
+    if cleaned_path.startswith(("http://", "https://")):
+        return cleaned_path
+    base = base_url.rstrip("/")
+    normalized_path = f"/{cleaned_path.lstrip('/')}" if cleaned_path else ""
+    return f"{base}{normalized_path}"
+
+
 class AppConfig(BaseModel):
     """Reusable configuration for Agent Control Tower agents."""
 
@@ -78,6 +88,14 @@ class AppConfig(BaseModel):
     control_tower_events_enabled: bool = Field(
         default=True,
         description="Enable or disable outgoing Control Tower event reporting.",
+    )
+    control_tower_usage_path: str = Field(
+        default="/api/v1/usage",
+        description="Configurable endpoint path or URL for Control Tower token usage delivery.",
+    )
+    control_tower_usage_enabled: Optional[bool] = Field(
+        default=None,
+        description="Optional override to enable or disable outgoing token usage reporting.",
     )
     control_tower_api_key: Optional[SecretStr] = Field(
         default=None,
@@ -144,12 +162,23 @@ class AppConfig(BaseModel):
     @property
     def events_url(self) -> str:
         """Resolve the full Control Tower event reporting URL."""
-        path = self.control_tower_events_path.strip()
-        if path.startswith(("http://", "https://")):
-            return path
-        base = self.control_tower_base_url.rstrip("/")
-        normalized_path = f"/{path.lstrip('/')}" if path else ""
-        return f"{base}{normalized_path}"
+        return _resolve_endpoint_url(
+            self.control_tower_base_url, self.control_tower_events_path
+        )
+
+    @property
+    def usage_url(self) -> str:
+        """Resolve the full Control Tower token usage reporting URL."""
+        return _resolve_endpoint_url(
+            self.control_tower_base_url, self.control_tower_usage_path
+        )
+
+    @property
+    def effective_usage_enabled(self) -> bool:
+        """Return whether outgoing token usage reporting is enabled."""
+        if self.control_tower_usage_enabled is not None:
+            return self.control_tower_usage_enabled
+        return self.control_tower_events_enabled
 
     def require_nvidia_api_key(self) -> str:
         """Return the raw NVIDIA API key or raise ConfigurationError if missing."""
@@ -183,6 +212,7 @@ def load_config(
 
     raw_api_key = _clean_optional_str(os.getenv("NVIDIA_API_KEY"))
     raw_ct_api_key = _clean_optional_str(os.getenv("CONTROL_TOWER_API_KEY"))
+    raw_usage_enabled = _clean_optional_str(os.getenv("CONTROL_TOWER_USAGE_ENABLED"))
 
     try:
         return AppConfig(
@@ -199,6 +229,12 @@ def load_config(
             control_tower_events_enabled=_parse_bool(
                 os.getenv("CONTROL_TOWER_EVENTS_ENABLED"),
                 default=True,
+            ),
+            control_tower_usage_path=os.getenv("CONTROL_TOWER_USAGE_PATH") or "/api/v1/usage",
+            control_tower_usage_enabled=(
+                _parse_bool(raw_usage_enabled, default=True)
+                if raw_usage_enabled is not None
+                else None
             ),
             control_tower_api_key=(
                 SecretStr(raw_ct_api_key) if raw_ct_api_key else None
